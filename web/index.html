@@ -175,12 +175,48 @@ html, body, .page-section, .section-background {
         fetch(albumUrl)
             .then(response => response.json())
             .then(data => {
-                mediaItems = data.files.filter(f => /\.(jpe?g|png)$/i.test(f.href));
+                mediaItems = data.files.filter(f => /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(f.href));
 
-                list = [];
-                for (var i = 0; i < mediaItems.length; i++) {
-                    list[i] = i;
+                if (mediaItems.length === 0) {
+                    return;
                 }
+
+                // Keep original index, then sort by timestamp
+                const indexedMediaItems = mediaItems.map((item, index) => ({ ...item, originalIndex: index }));
+                indexedMediaItems.sort((a, b) => a.ts - b.ts);
+
+                // Group photos into clusters based on timestamp (5-second threshold)
+                const clusters = [];
+                if (indexedMediaItems.length > 0) {
+                    let currentCluster = [indexedMediaItems[0]];
+                    clusters.push(currentCluster);
+
+                    for (let i = 1; i < indexedMediaItems.length; i++) {
+                        const prevItem = indexedMediaItems[i-1];
+                        const currentItem = indexedMediaItems[i];
+                        if (currentItem.ts - prevItem.ts <= 5) {
+                            currentCluster.push(currentItem);
+                        } else {
+                            currentCluster = [currentItem];
+                            clusters.push(currentCluster);
+                        }
+                    }
+                }
+
+                // Select one photo from each cluster
+                function selectFromCluster(cluster) {
+                    // TODO: Add more sophisticated selection logic here if needed
+                    // For now, select a random photo from the cluster
+                    const randomIndex = Math.floor(Math.random() * cluster.length);
+                    return cluster[randomIndex];
+                }
+
+                const selectedItems = clusters.map(selectFromCluster);
+
+                // Create the list of indexes for the slideshow
+                list = selectedItems.map(item => item.originalIndex);
+
+                // Shuffle the list to show clusters in a random order
                 for (let i = list.length - 1; i > 0; i--) {
                     let j = Math.floor(Math.random() * (i + 1));
                     [list[i], list[j]] = [list[j], list[i]];
