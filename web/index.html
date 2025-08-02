@@ -81,6 +81,89 @@ html, body, .page-section, .section-background {
 .background-color-secondary {
     background-color: #593085;
 }
+
+#timeline-container {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 70px; /* Increased height for labels */
+    background-color: rgba(0, 0, 0, 0.5);
+}
+
+.timeline-bar {
+    position: absolute;
+    top: 20px; /* Make space for labels */
+    left: 0;
+    width: 100%;
+    height: 50px;
+}
+
+.timeline-cluster {
+    position: absolute;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.2);
+}
+
+.timeline-photo {
+    position: absolute;
+    width: 1px;
+    height: 50%;
+    top: 25%;
+    background-color: white;
+}
+
+.timeline-photo.selected {
+    background-color: red;
+    height: 100%;
+    top: 0;
+}
+
+.timeline-label {
+    position: absolute;
+    top: 0;
+    color: white;
+    font-size: 12px;
+    transform: translateX(-50%); /* Center the label */
+}
+
+#timeline-highlight {
+    position: absolute;
+    width: 2px;
+    height: 100%;
+    background-color: green;
+    top: 0;
+    display: none; /* Hidden by default */
+}
+
+#cluster-list {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 300px;
+    height: calc(100% - 70px); /* Account for timeline height */
+    margin-bottom: 70px; /* Push up from the bottom */
+    background-color: rgba(0, 0, 0, 0.5);
+    color: white;
+    overflow-y: auto;
+    padding: 10px;
+}
+
+.cluster-group {
+    margin-bottom: 15px;
+}
+
+.cluster-filename {
+    font-size: 12px;
+}
+
+.cluster-filename.selected-in-slideshow {
+    font-weight: bold;
+}
+
+.cluster-filename.current-photo-highlight {
+    color: green;
+}
 </style>
     </head>
     <body>
@@ -118,6 +201,8 @@ html, body, .page-section, .section-background {
     </div>
   </div>
 </section>
+<div id="timeline-container"></div>
+<div id="cluster-list"></div>
 <script type="text/javascript">
     var album;
     var list;
@@ -146,6 +231,28 @@ html, body, .page-section, .section-background {
         return promise;
     }
 
+    function updateTimelineHighlight(item) {
+        const container = document.getElementById("timeline-container");
+        let highlight = document.getElementById("timeline-highlight");
+        if (!highlight) {
+            highlight = document.createElement('div');
+            highlight.id = 'timeline-highlight';
+            const timelineBar = container.querySelector(".timeline-bar");
+            if (timelineBar) {
+                timelineBar.appendChild(highlight);
+            }
+        }
+
+        const minTs = mediaItems[0].ts;
+        const maxTs = mediaItems[mediaItems.length - 1].ts;
+        const duration = maxTs - minTs;
+
+        if (duration > 0) {
+            highlight.style.left = `${((item.ts - minTs) / duration) * 100}%`;
+            highlight.style.display = 'block';
+        }
+    }
+
     function slideshow() {
         if (!list || list.length === 0) return;
         const randIndex = list[index];
@@ -154,12 +261,102 @@ html, body, .page-section, .section-background {
         const pic = mediaItems[randIndex];
         const picUrl = `${G_MEDIA_API_URL}/${album}/${pic.href}`;
 
+        updateTimelineHighlight(pic);
+
+        // Update cluster list highlight
+        const prevHighlighted = document.querySelector('.cluster-filename.current-photo-highlight');
+        if (prevHighlighted) {
+            prevHighlighted.classList.remove('current-photo-highlight');
+        }
+        const currentHighlighted = document.getElementById(`cluster-file-${pic.originalIndex}`);
+        if (currentHighlighted) {
+            currentHighlighted.classList.add('current-photo-highlight');
+        }
+
         setPhoto("landscape", picUrl)
             .then(res => {
                 document.getElementById("section-portrait").style.display = "none";
                 document.getElementById("section-landscape").style.display = "";
             });
         setTimeout(slideshow, 10000);
+    }
+
+    function drawClusterList(clusters) {
+        const container = document.getElementById("cluster-list");
+        container.innerHTML = ''; // Clear previous list
+
+        clusters.forEach(cluster => {
+            const clusterDiv = document.createElement('div');
+            clusterDiv.className = 'cluster-group';
+
+            cluster.forEach(item => {
+                const filenameDiv = document.createElement('div');
+                filenameDiv.className = 'cluster-filename';
+                filenameDiv.id = `cluster-file-${item.originalIndex}`;
+                filenameDiv.innerText = `${item.href} ${new Date(item.ts * 1000).toLocaleString()}`;
+
+                if (list.includes(item.originalIndex)) {
+                    filenameDiv.classList.add('selected-in-slideshow');
+                }
+
+                clusterDiv.appendChild(filenameDiv);
+            });
+
+            container.appendChild(clusterDiv);
+        });
+    }
+
+    function drawTimeline(indexedMediaItems, clusters, selectedItems) {
+        const container = document.getElementById("timeline-container");
+        container.innerHTML = ''; // Clear previous timeline
+
+        if (indexedMediaItems.length < 2) return;
+
+        const minTs = indexedMediaItems[0].ts;
+        const maxTs = indexedMediaItems[indexedMediaItems.length - 1].ts;
+        const duration = maxTs - minTs;
+
+        const timelineBar = document.createElement('div');
+        timelineBar.className = 'timeline-bar';
+        container.appendChild(timelineBar);
+
+        // Add timeline labels
+        const numLabels = 8;
+        for (let i = 0; i <= numLabels; i++) {
+            const labelTs = minTs + (duration / numLabels) * i;
+            const labelDate = new Date(labelTs * 1000);
+            const labelText = labelDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+            const labelDiv = document.createElement('div');
+            labelDiv.className = 'timeline-label';
+            labelDiv.innerText = labelText;
+            labelDiv.style.left = `${(i / numLabels) * 100}%`;
+            container.appendChild(labelDiv);
+        }
+
+        clusters.forEach(cluster => {
+            const clusterStart = cluster[0].ts;
+            const clusterEnd = cluster[cluster.length - 1].ts;
+            const clusterDuration = clusterEnd - clusterStart;
+
+            const clusterDiv = document.createElement('div');
+            clusterDiv.className = 'timeline-cluster';
+            clusterDiv.style.left = `${((clusterStart - minTs) / duration) * 100}%`;
+            clusterDiv.style.width = `${(clusterDuration / duration) * 100}%`;
+            timelineBar.appendChild(clusterDiv);
+        });
+
+        indexedMediaItems.forEach(item => {
+            const photoDiv = document.createElement('div');
+            photoDiv.className = 'timeline-photo';
+            photoDiv.style.left = `${((item.ts - minTs) / duration) * 100}%`;
+
+            if (selectedItems.find(selected => selected.originalIndex === item.originalIndex)) {
+                photoDiv.classList.add('selected');
+            }
+
+            timelineBar.appendChild(photoDiv);
+        });
     }
 
     function start() {
@@ -184,6 +381,9 @@ html, body, .page-section, .section-background {
                 // Keep original index, then sort by timestamp
                 const indexedMediaItems = mediaItems.map((item, index) => ({ ...item, originalIndex: index }));
                 indexedMediaItems.sort((a, b) => a.ts - b.ts);
+
+                // re-assign mediaItems to the sorted list
+                mediaItems = indexedMediaItems;
 
                 // Group photos into clusters based on timestamp (5-second threshold)
                 const clusters = [];
@@ -222,6 +422,8 @@ html, body, .page-section, .section-background {
                     [list[i], list[j]] = [list[j], list[i]];
                 }
 
+                drawTimeline(indexedMediaItems, clusters, selectedItems);
+                drawClusterList(clusters);
                 slideshow();
             })
             .catch(err => {
