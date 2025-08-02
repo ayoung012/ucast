@@ -4,7 +4,7 @@
     <head>
         <meta charset="utf-8">
         <meta http-equiv="X-UA-Compatible" content="IE=edge">
-        <title>Photos for TV Authentication</title>
+        <title>Photos for TV</title>
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 
         <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/css/bootstrap.min.css" integrity="sha384-ggOyR0iXCbMQv3Xipma34MD+dH/1fQ784/j6cY/iJTQUOhcWr7x9JvoRxT2MZw1T" crossorigin="anonymous">
@@ -24,8 +24,8 @@
                     <div class="row m-t-2">
 
                         <div class="col col-12 col-md-8 col-lg-4 offset-md-2 offset-lg-4">
-                            <h1>We need you to authenticate </h1>
-                            <h5>Please enter authentication code below to control your slideshow.</h5> 
+                            <h1>Select an Album</h1>
+                            <h5>Enter the code from your TV and select an album to display.</h5>
 
                                 <p>
                                     <div class="input-group has-validation">
@@ -46,7 +46,7 @@
                                     <div> 
                                         <select class="form-select form-select-lg mb-3" 
                                         aria-label=".form-select-lg example" id="albums">
-                                        <option selected>Albums</option>
+                                        <option selected disabled>Select an album...</option>
                                         </select>
                                     </div>
                                     
@@ -72,72 +72,33 @@
         </main>
 
     <script type="text/javascript">
-        var hash = window.location.hash.substr(1);
-        var auth = hash.split('&').reduce(function (res, item) {
-            var parts = item.split('=');
-            res[parts[0]] = parts[1];
-            return res;
-        }, {});
 
-        function getAlbums(endP, albumPage, page) {
-            var params = albumPage != null ? "?pageToken=" + albumPage : "";
-                    fetch('${G_MEDIA_API}/' + endP + params,  {
-                method: 'GET',
-                headers: {
-                        'Content-Type': 'applications/json',
-                        'Authorization': 'Bearer ' + auth.access_token
-                }
-            })
+        const G_MEDIA_API_URL = "http://copyparty:3923/photos";
+
+        function getAlbums() {
+            fetch(G_MEDIA_API_URL + '/?ls=')
             .then(res => res.json()) 
-            .then(albums=> {
-                var present = false;
-                if (albums.albums != null) {
-                    for (a of albums.albums){
-                        var present = true;
-                        var list='<option value="'+a.id+'">'+a.title+'</a>';
-                        document.getElementById("albums").innerHTML+=list;
+            .then(data => {
+                if (data.dirs != null) {
+                    for (const a of data.dirs){
+                        const list='<option value="'+a.href+'">'+a.href+'</option>';
+                        document.getElementById("albums").innerHTML += list;
                     }
                 }
-                if (present && page < 5) {
-                    getAlbums(endP, albums.nextPageToken, page+1);
-                } else {
-                }
-
+            })
+            .catch(err => {
+                console.error("Failed to fetch albums:", err);
+                // Optionally, display an error message to the user
             });
         }
-        document.getElementById("albums").innerHTML="";
-        getAlbums("albums", null, 0);
-        getAlbums("sharedAlbums", null, 0);
+        getAlbums();
 
-          function send() {
+        function send() {
             var code = document.getElementById("code").value; 
             var select = document.getElementById('albums');
             var album = select.options[select.selectedIndex].value;
     
-            var url = "${CODE_URL}";
-            var data = {
-                code: code,
-                access_token: auth.access_token,
-                exp: auth.expires_in,
-                album:album
-            };
-            fetch(url, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(data)
-            })
-            .then(res => res.json())
-            .then(message => {
-                if (message.message != "OK") {
-                    document.getElementById("code").className+= " is-invalid";
-
-                } 
-                else {
-                    document.getElementById("success").style="";
-                }
-            })
+            window.location = "index.html?album=" + album + "&code";
         }
     </script>
     </body>

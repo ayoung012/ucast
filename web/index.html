@@ -86,28 +86,8 @@ html, body, .page-section, .section-background {
     <body>
 <section
   class='page-section
-    bg-light
-    text-dark'
-  id="auth"
->
-  <div class="auth-container d-flex w-100 h-100">
-    <div class="row w-100 justify-content-center align-self-center">
-      <div class="col offset-6">
-        <div class="section-content">
-            <h1>We need you to authenticate</h1>
-            <h2>Visit <span class="text-primary">${ENDPOINT}/${AUTH_URI}</span> on another device</h2>
-            <h2>Log into your Google account</h2>
-            <h2>Use code <span id="code" class="text-success"></span></h2>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-<section
-  class='page-section
     has-background
     text-light'
-  style="display: none"
   id="slideshow"
 
 >
@@ -141,20 +121,16 @@ html, body, .page-section, .section-background {
 <script type="text/javascript">
     var album;
     var list;
-    var sync_url="${SYNC_URL}";
-    var token_url="${CHECK_URL}";
-    var url="${G_MEDIA_API}/mediaItems:search";
-    var check_count = 0;
-
-    var sync_code = null;
-    var session_code = null;
+    const G_MEDIA_API_URL = "http://copyparty:3923/photos";
     var mediaItems = [];
-    var pagesize = 100;
-    var maxpage;
     var index = 0;
-    var skip = false;
+
     function time() {
-        var timeNow = new Date().toLocaleString('en-US', { hour: 'numeric', minute: 'numeric', hour12: true });
+        var timeNow = new Date().toLocaleString('en-US', {
+            hour: 'numeric',
+            minute: 'numeric',
+            hour12: true
+        });
         document.getElementById("time").innerHTML = timeNow;
 
         setTimeout(time, 1000);
@@ -163,158 +139,60 @@ html, body, .page-section, .section-background {
 
     function setPhoto(id, src) {
         const img = document.getElementById(id);
-        const promise = new Promise(resolve=>{img.onload = resolve})
+        const promise = new Promise(resolve => {
+            img.onload = resolve
+        })
         img.src = src;
         return promise;
     }
 
-    function getMediaItems(page,pagetoken,token){ 
-        return fetch(url, {
-             method: 'POST',
-             headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + token
-             },
-             body: JSON.stringify({
-                 "pageSize": pagesize.toString(),
-                 "albumId": album,
-                 "pageToken": pagetoken
-             })
-        })
-        .then(response => response.json())
-        .then(data => {
-            console.log(data.mediaItems.length);
-            mediaItems[page] = data.mediaItems;
-                if (page == 0) {
-                document.getElementById("landscape").src = mediaItems[0][Math.floor(Math.random() * (data.mediaItems.length + 1))].baseUrl + "=w1920-h1080";
-                document.getElementById("section-portrait").style = "display:none";
-                document.getElementById("section-landscape").style = "";
-                document.getElementById("auth").style = "display:none";
-                document.getElementById("slideshow").style = "";
-                    }
-            if(page<maxpage) 
-                return getMediaItems(page+1,data.nextPageToken,token);
-        });
-    }
-
-
     function slideshow() {
+        if (!list || list.length === 0) return;
         const randIndex = list[index];
-        const pg = Math.floor(randIndex / pagesize);
-        const pgIndex = randIndex % pagesize;
-        index = (index+1) % list.length;
+        index = (index + 1) % list.length;
 
-        const pic=mediaItems[pg][pgIndex];
-        if (pic.mediaMetadata.height > pic.mediaMetadata.width) {
-            if (skip) {
-                skip = false;
-                slideshow();
-                return;
-            }
+        const pic = mediaItems[randIndex];
+        const picUrl = `${G_MEDIA_API_URL}/${album}/${pic.href}`;
 
-            for (var i= 1; i < list.length; i++) {
-                index2=(index+i) % list.length;
-                randIndex2=list[index2];
-                pg2=Math.floor(randIndex2 / pagesize);
-                pic2=mediaItems[pg2][randIndex2 % pagesize];
-
-                if (pic2.mediaMetadata.height > pic2.mediaMetadata.width) {
-                    Promise.all([
-                        setPhoto("portrait", pic.baseUrl + "=w1920-h1080"),
-                        setPhoto("slide", pic2.baseUrl + "=w1920-h1080")
-                    ])
-                    .then(res => {
-                        document.getElementById("section-landscape").style = "display:none";
-                        document.getElementById("section-portrait").style = "";
-                    });
-                    skip = true;
-                    setTimeout(slideshow, 10000);
-                    return;
-                }
-            }
-        }
-        setPhoto("landscape", pic.baseUrl + "=w1920-h1080")
-        .then(res => {
-            document.getElementById("section-portrait").style = "display:none";
-            document.getElementById("section-landscape").style = "";
-        });
+        setPhoto("landscape", picUrl)
+            .then(res => {
+                document.getElementById("section-portrait").style.display = "none";
+                document.getElementById("section-landscape").style.display = "";
+            });
         setTimeout(slideshow, 10000);
     }
 
-    async function fetchSync() {
-        const res = await fetch(sync_url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          }
-        });
-        const json = await res.json();
-        sync_code = json.c;
-        session_code = json.s;
-        document.getElementById("code").innerHTML = sync_code;
-        setTimeout(poll, 15000);
-    }
-
-    function poll() {
-        if (sync_code == null) {
-            fetchSync();
+    function start() {
+        const urlParams = new URLSearchParams(window.location.search);
+        album = urlParams.get('album');
+        if (!album) {
             return;
         }
-        fetch(token_url + '?c=' + sync_code + '&s='+ encodeURIComponent(session_code), {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json'
-          }
-        })
-        .then(res => res.json())
-        .then(tok => {
-            if (tok.result != "OK") {
-                throw new Error();
-            }
-            album = tok.album;
-            return fetch('https://photoslibrary.googleapis.com/v1/albums/' + tok.album, {
-              method: 'GET',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + tok.access_token
-              }
-            })
+
+        document.getElementById("album").innerHTML = album;
+        const albumUrl = `${G_MEDIA_API_URL}/${album}/?ls=`;
+
+        fetch(albumUrl)
             .then(response => response.json())
             .then(data => {
-                const albumItems = parseInt(data.mediaItemsCount);
-                document.getElementById("album").innerHTML = data.title;
-                maxpage = Math.ceil(albumItems/pagesize)-1;
-                console.log(albumItems);
-                console.log(pagesize);
-                console.log(maxpage);
-                console.log(data.mediaItemsCount);
-                list=[];
-                for (var i=0;i<albumItems;i++){
+                mediaItems = data.files.filter(f => /\.(jpe?g|png)$/i.test(f.href));
+
+                list = [];
+                for (var i = 0; i < mediaItems.length; i++) {
                     list[i] = i;
                 }
                 for (let i = list.length - 1; i > 0; i--) {
                     let j = Math.floor(Math.random() * (i + 1));
                     [list[i], list[j]] = [list[j], list[i]];
                 }
-                return getMediaItems(0,null,tok.access_token);
+
+                slideshow();
+            })
+            .catch(err => {
+                console.log(err);
             });
-        })
-        .then(() => {
-            console.log(mediaItems.length);    
-            document.getElementById("auth").style = "display:none";
-            document.getElementById("slideshow").style = "";
-            slideshow();
-            console.log('Success');
-        })
-        .catch(err => {
-            console.log(err);
-            if (check_count < 10) {
-                check_count++;
-                setTimeout(poll, 5000);
-            }
-        });
     }
-    poll();
+    start();
 </script>
     </body>
 </html>
